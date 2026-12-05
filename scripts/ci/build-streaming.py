@@ -17,7 +17,8 @@ TESTS = ['veyra_gamesub_host_tests', 'veyra_subtitle_overlay_tests',
          'veyra_update_checker_tests', 'veyra_remoteplay_feedback_wire_tests',
          'veyra_remoteplay_udp_buffer_tests', 'veyra_remoteplay_boundary_tests',
          'veyra_remoteplay_trigger_filter_tests', 'veyra_remoteplay_profile_tests',
-         'veyra_moonlight_protocol_tests', 'veyra_moonlight_model_tests', 'veyra_xbox_tests']
+         'veyra_moonlight_protocol_tests', 'veyra_moonlight_model_tests', 'veyra_xbox_tests',
+         'veyra_xbox_web_gamepad_tests']
 
 
 def run(*args, timeout=900):
