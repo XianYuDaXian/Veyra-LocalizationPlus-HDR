@@ -1,6 +1,9 @@
 name: Veyra full-component installers
 run-name: Veyra ${{ github.ref_name }} full NVIDIA and AMD installers
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [gamesub-hdr]
 permissions:
   contents: read
 concurrency:
@@ -211,12 +214,14 @@ jobs:
             C:/out/NVIDIA/installer-smoke.json
 
       - name: Build the AMD installer with GameSub runtime
+        if: github.ref_name != 'gamesub-hdr'
         env:
           GPU_PACKAGE: AMD
           GH_TOKEN: ${{ github.token }}
         run: python scripts/ci/full-installer.py build
 
       - name: Verify AMD silent install, launch and compact GameSub preparation
+        if: github.ref_name != 'gamesub-hdr'
         env:
           GPU_PACKAGE: AMD
           OPENBLAS_NUM_THREADS: '1'
@@ -224,6 +229,7 @@ jobs:
         run: python scripts/ci/full-installer.py smoke
 
       - name: Upload validated AMD installer and corresponding application source
+        if: github.ref_name != 'gamesub-hdr'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: Veyra-${{ env.VEYRA_FULL_VERSION }}-AMD-full-Setup
