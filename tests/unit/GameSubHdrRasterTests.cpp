@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
 import QtQuick
 Item {
     property int hudApiVersion: 1
-    property var hudState
+    property var hudState: ({})
     property bool hasContent: true
     property bool supportsHdrRouting: true
     function prepareHdrFrame() {}
