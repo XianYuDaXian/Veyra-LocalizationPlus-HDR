@@ -13,6 +13,7 @@
 // that apps/veyra-qml/main.cpp places over the item named "videoHost"; Qt hosts
 // it and never composites it, which is what preserved present cost in S3.
 import QtQuick
+import QtCore
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ExportLayout.js" as ExportLayout
@@ -255,7 +256,49 @@ Window {
         }
     }
 
+    Settings {
+        id: gameSubOffsetStore
+        location: {
+            const path = veyra.dataDirectory.replace(/\\/g, '/')
+            const encoded = path.split('/').map(encodeURIComponent).join('/')
+            const directory = path.startsWith('//') ? "file:" + encoded
+                : "file:///" + encoded.replace(/^([A-Za-z])%3A/, '$1:')
+            return directory + "/gamesub-offsets.ini"
+        }
+        property int musicX: 0
+        property int musicY: 0
+        property int radioX: 0
+        property int radioY: 0
+        property int npcX: 0
+        property int npcY: 0
+        property int policeX: 0
+        property int policeY: 0
+        property bool hdrEnabled: false
+        property bool musicHdrEnabled: false
+        property int musicHdrNits: 300
+        property bool radioHdrEnabled: false
+        property int radioHdrNits: 300
+        property bool npcHdrEnabled: false
+        property int npcHdrNits: 300
+        property bool policeHdrEnabled: false
+        property int policeHdrNits: 300
+    }
+
+    readonly property var gameSubHdrSettings: ({
+        enabled: gameSubOffsetStore.hdrEnabled,
+        music: { enabled: gameSubOffsetStore.musicHdrEnabled, nits: gameSubOffsetStore.musicHdrNits },
+        radio: { enabled: gameSubOffsetStore.radioHdrEnabled, nits: gameSubOffsetStore.radioHdrNits },
+        npc: { enabled: gameSubOffsetStore.npcHdrEnabled, nits: gameSubOffsetStore.npcHdrNits },
+        police: { enabled: gameSubOffsetStore.policeHdrEnabled, nits: gameSubOffsetStore.policeHdrNits }
+    })
+
     readonly property var gameSubHudState: ({
+        offsets: ({
+            music: { x: gameSubOffsetStore.musicX, y: gameSubOffsetStore.musicY },
+            radio: { x: gameSubOffsetStore.radioX, y: gameSubOffsetStore.radioY },
+            npc: { x: gameSubOffsetStore.npcX, y: gameSubOffsetStore.npcY },
+            police: { x: gameSubOffsetStore.policeX, y: gameSubOffsetStore.policeY }
+        }),
         active: veyra.gameSubEnabled,
         caption: veyra.gameSubCaption,
         music: veyra.gameSubMusic,
@@ -300,9 +343,21 @@ Window {
         visible: root.visible && root.visibility !== Window.Minimized && overlayHasClip
             && root.shownPage === root.page && veyra.hasSource
             && ["min","pro","node"].indexOf(root.page) >= 0
-            && !root.onboardingActive && overlays.hasContent
+            && !root.onboardingActive && (overlays.hasContent || veyra.gameSubHdrPresentedMask !== 0)
+        readonly property var previewState: Object.assign({}, root.gameSubHudState, {
+            layout: layoutData, pixelRatio: pixelRatio, bottomInset: veyra.subtitleBottomInset
+        })
+        readonly property var hdrInput: visible ? previewState : null
+        function updateHdr() {
+            veyra.updateGameSubHdrPreview(videoOverlayWindow, hdrInput || {}, root.gameSubHdrSettings)
+        }
+        onHdrInputChanged: Qt.callLater(updateHdr)
         function updateLayout() {
             layoutData=veyra.videoOverlayLayout(width,height,pixelRatio)
+        }
+        Connections {
+            target: root
+            function onGameSubHdrSettingsChanged() { Qt.callLater(videoOverlayWindow.updateHdr) }
         }
         onWidthChanged: Qt.callLater(updateLayout)
         onHeightChanged: Qt.callLater(updateLayout)
@@ -324,10 +379,8 @@ Window {
             height: videoOverlayWindow.height
             active: veyra.gameSubEnabled
             source: veyra.gameSubHudSource
-            hudState: Object.assign({},root.gameSubHudState,{
-                layout: videoOverlayWindow.layoutData,
-                pixelRatio: videoOverlayWindow.pixelRatio,
-                bottomInset: veyra.subtitleBottomInset
+            hudState: Object.assign({}, videoOverlayWindow.previewState, {
+                paintMask: 15 & ~veyra.gameSubHdrPresentedMask
             })
             onLoadFailed: message => {
                 veyra.gameSubEnabled = false
@@ -479,6 +532,7 @@ Window {
                 if (root.settingsSection.length > 0) item.section = root.settingsSection
             }
             sourceComponent: SettingsPage {
+                gameSubOffsets: gameSubOffsetStore
                 pageId: "set"
                 home: pages
                 topChromeInset: root.topChromeInset

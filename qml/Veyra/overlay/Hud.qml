@@ -6,14 +6,19 @@ Item {
     id: root
     readonly property int hudApiVersion: 1
     property var hudState: ({})
+    readonly property bool supportsHdrRouting: true
+    readonly property int paintedChannels: layer.paintedChannels
     readonly property bool hasContent: layer.hasContent
     readonly property var state: hudState || ({})
+    function prepareHdrFrame() { layer.prepareHdrFrame() }
     enabled: false
     focus: false
     activeFocusOnTab: false
 
     VideoOverlayLayer {
         id: layer
+        offsets: root.state.offsets || ({})
+        paintMask: Number(root.state.paintMask ?? 15)
         anchors.fill: parent
         videoRect: root.state.layout ? root.state.layout.videoRect : Qt.rect(0,0,width,height)
         layoutData: root.state.layout || null

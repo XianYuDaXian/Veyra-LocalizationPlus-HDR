@@ -5,6 +5,7 @@
 #include "veyra/ui/QmlPlayerBridge.h"
 #include "StartupFullscreenRequest.h"
 #include "RecordingHudRenderer.h"
+#include "GameSubHdrPreview.h"
 #include "GameSubObsOutput.h"
 #include "veyra/gfx/PresentSink.h"
 #include "veyra/gfx/NvidiaVrr.h"
@@ -427,6 +428,8 @@ struct QmlPlayerBridge::Impl {
     // Live recording state published by the engine (see LiveRecorder.h).
     QVariantMap recordingState;
     std::unique_ptr<RecordingHudRenderer> recordingHud;
+    std::unique_ptr<GameSubHdrPreview> gameSubHdrPreview;
+    int gameSubHdrPresentedMask=0;
     GameSubObsOutput gameSubObsOutput;
     QVariantMap virtualCameraState;
     uint64_t recordingSaved = 0;   // LiveRecorder's finished-file counter already announced

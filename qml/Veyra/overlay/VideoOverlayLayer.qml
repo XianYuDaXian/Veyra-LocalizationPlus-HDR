@@ -8,6 +8,20 @@ Item {
     objectName: "videoOverlayLayer"
     property rect videoRect: Qt.rect(0,0,width,height)
     property real currentTimeSec: 0
+    property var offsets: ({})
+    function offsetFor(channel) {
+        const entry = offsets?.[channel]
+        const x = Math.max(-30, Math.min(30, Number(entry?.x) || 0))
+        const y = Math.max(-30, Math.min(30, Number(entry?.y) || 0))
+        return Qt.point(x * videoRect.width / 100, y * videoRect.height / 100)
+    }
+    readonly property point dialogOffset: offsetFor(entertainmentCaption?.source === "npc" ? "npc" : "radio")
+    readonly property point musicOffset: offsetFor("music")
+    readonly property point policeOffset: offsetFor("police")
+    function shiftedObstacle(origin) {
+        const b = police.statusBounds
+        return Qt.rect(b.x + policeOffset.x - origin.x, b.y + policeOffset.y - origin.y, b.width, b.height)
+    }
     property var gameSubCaption: null
     property var gameSubMusic: null
     property bool radioEnabled: true
@@ -78,56 +92,79 @@ Item {
     readonly property bool radioSharesLyricsPosition: radio.captionVisible
         && ((musicPosition === "bottom" && gameSubPosition === "belowOfficial")
             || (musicPosition === "top" && gameSubPosition === "top"))
-    readonly property bool hasContent: radio.captionVisible || (!radioSharesLyricsPosition && music.hasContent) || police.hasContent || hudHost.children.length > 0
+    // Route paint only after priority, layout and avoidance have been resolved.
+    property int paintMask: 15
+    readonly property int dialogueChannel: entertainmentCaption?.source === "npc" ? 4 : 2
+    readonly property int paintedChannels: paintMask & ((radio.captionVisible ? dialogueChannel : 0)
+        | (!radioSharesLyricsPosition && music.hasContent ? 1 : 0) | (police.hasContent ? 8 : 0))
+    readonly property bool hasContent: paintedChannels !== 0 || hudHost.children.length > 0
+    function prepareHdrFrame() {
+        if (paintedChannels & 1) music.flushCueSync()
+    }
     focus: false
     activeFocusOnTab: false
     enabled: false
 
-    GameSubCaption {
-        id: radio
-        anchors.fill: parent
-        videoRect: root.videoRect
-        caption: root.entertainmentCaption
-        displayMode: root.gameSubDisplayMode
-        sizePreset: root.gameSubSize
-        position: root.gameSubPosition
-        bottomInset: root.bottomInset
-        layoutData: root.layoutData
-        topObstacle: police.statusBounds
-    }
-    RadioLyricsOverlay {
-        id: music
-        anchors.fill: parent
-        videoRect: root.videoRect
-        visible: !root.radioSharesLyricsPosition
-        music: root.musicEnabled ? root.gameSubMusic : null
-        position: root.musicPosition
-        displayMode: root.gameSubDisplayMode
-        sizePreset: root.musicSize
-        pixelRatio: root.pixelRatio
-        bottomInset: root.bottomInset
-        topObstacle: police.statusBounds
-        reducedMotion: root.reducedMotion
-    }
-    PoliceChannelOverlay {
-        id: police
-        objectName: "policeOverlay"
-        anchors.fill: parent
-        videoRect: root.videoRect
-        currentTimeSec: root.currentTimeSec
-        caption: root.policeInputs.length ? root.policeInputs[0] : null
-        captions: root.policeInputs
-        status: root.policeEnabled ? root.policeStatus : null
-        pixelRatio: root.pixelRatio
-        showStatus: root.policeEnabled && root.showPoliceStatus
-        showCaption: root.policeEnabled && root.showPoliceCaption
-        position: root.policePosition
-        showSourceText: root.showSourceText
-        gameSubActive: radio.captionVisible
-        gameSubPosition: root.gameSubPosition
-        topInset: root.topInset
-        bottomInset: root.bottomInset
-        reducedMotion: root.reducedMotion
+    Item {
+        x: root.videoRect.x; y: root.videoRect.y
+        width: root.videoRect.width; height: root.videoRect.height
+        clip: true
+        Item {
+            x: -parent.x; y: -parent.y
+            width: root.width; height: root.height
+            GameSubCaption {
+                id: radio
+                opacity: (root.paintMask & root.dialogueChannel) ? 1 : 0
+                transform: Translate { x: root.dialogOffset.x; y: root.dialogOffset.y }
+                anchors.fill: parent
+                videoRect: root.videoRect
+                caption: root.entertainmentCaption
+                displayMode: root.gameSubDisplayMode
+                sizePreset: root.gameSubSize
+                position: root.gameSubPosition
+                bottomInset: root.bottomInset
+                layoutData: root.layoutData
+                topObstacle: root.shiftedObstacle(root.dialogOffset)
+            }
+            RadioLyricsOverlay {
+                id: music
+                opacity: (root.paintMask & 1) ? 1 : 0
+                transform: Translate { x: root.musicOffset.x; y: root.musicOffset.y }
+                anchors.fill: parent
+                videoRect: root.videoRect
+                visible: !root.radioSharesLyricsPosition
+                music: root.musicEnabled ? root.gameSubMusic : null
+                position: root.musicPosition
+                displayMode: root.gameSubDisplayMode
+                sizePreset: root.musicSize
+                pixelRatio: root.pixelRatio
+                bottomInset: root.bottomInset
+                topObstacle: root.shiftedObstacle(root.musicOffset)
+                reducedMotion: root.reducedMotion
+            }
+            PoliceChannelOverlay {
+                id: police
+                opacity: (root.paintMask & 8) ? 1 : 0
+                transform: Translate { x: root.policeOffset.x; y: root.policeOffset.y }
+                objectName: "policeOverlay"
+                anchors.fill: parent
+                videoRect: root.videoRect
+                currentTimeSec: root.currentTimeSec
+                caption: root.policeInputs.length ? root.policeInputs[0] : null
+                captions: root.policeInputs
+                status: root.policeEnabled ? root.policeStatus : null
+                pixelRatio: root.pixelRatio
+                showStatus: root.policeEnabled && root.showPoliceStatus
+                showCaption: root.policeEnabled && root.showPoliceCaption
+                position: root.policePosition
+                showSourceText: root.showSourceText
+                gameSubActive: radio.captionVisible
+                gameSubPosition: root.gameSubPosition
+                topInset: root.topInset
+                bottomInset: root.bottomInset
+                reducedMotion: root.reducedMotion
+            }
+        }
     }
     Item {
         id: hudHost

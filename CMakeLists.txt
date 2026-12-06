@@ -1625,6 +1625,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/bridge/Chain.cpp
     src/ui/bridge/Recording.cpp
     src/ui/RecordingHudRenderer.cpp
+    src/ui/GameSubHdrPreview.cpp
     src/ui/GameSubObsOutput.cpp
     src/ui/bridge/VirtualCamera.cpp
     src/ui/bridge/View.cpp
@@ -1641,7 +1642,7 @@ if(VEYRA_BUILD_QML_UI AND Qt6_FOUND)
     src/ui/PerfDiagnosticsSystem.cpp
     src/ui/PerfDiagnosticsSystem.h
     src/ui/QmlPlayerBridge_p.h)
-  target_link_libraries(veyra_qml_bridge PRIVATE pdh powrprof dxgi)
+  target_link_libraries(veyra_qml_bridge PRIVATE pdh powrprof dxgi d3d11 d3dcompiler dcomp gdi32)
   set_target_properties(veyra_qml_bridge PROPERTIES AUTOMOC ON)
   # Interface language (UiLanguage.h): its own small library so the streaming models,
   # which are tested without the player, translate their messages too.

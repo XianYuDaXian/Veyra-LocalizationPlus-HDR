@@ -23,6 +23,7 @@ struct RecordingHudRenderer::Impl {
     QUrl source;
     QVariantMap state,appliedState;
     QTimer timer;
+    bool manual=false;
     bool changed=true;
     bool visible=false;
     uint64_t extent=0;
@@ -62,7 +63,8 @@ struct RecordingHudRenderer::Impl {
         std::unique_ptr<QObject> object(component.create());
         auto* root=qobject_cast<QQuickItem*>(object.get());
         if (!root || root->property("hudApiVersion").toInt()!=1
-            || !root->property("hasContent").isValid() || !root->property("hudState").isValid()) {
+            || !root->property("hasContent").isValid() || !root->property("hudState").isValid()
+            || (manual && !root->property("supportsHdrRouting").toBool())) {
             veyra::log::error("record-hud",component.errorString().toStdString());
             return false;
         }
@@ -137,10 +139,11 @@ struct RecordingHudRenderer::Impl {
     }
 };
 
-RecordingHudRenderer::RecordingHudRenderer(std::shared_ptr<engine::RecordingHud> mailbox, QUrl source)
+RecordingHudRenderer::RecordingHudRenderer(std::shared_ptr<engine::RecordingHud> mailbox, QUrl source, bool manual)
     : d_(std::make_unique<Impl>(std::move(mailbox),std::move(source))) {
     // The offscreen HUD has its own cadence. A 33 ms timer drops half the
     // animation frames in a 60 fps recording even when the preview is smooth.
+    d_->manual=manual;
     d_->timer.setTimerType(Qt::PreciseTimer);
     d_->timer.setInterval(16);
     connect(&d_->timer,&QTimer::timeout,this,[this]{tick();});
@@ -159,7 +162,7 @@ void RecordingHudRenderer::setState(const QVariantMap& state) {
             d.item->setProperty("hudState",state);
             d.appliedState=state;
         }
-    } else if (!d.timer.isActive() && !d.mailbox->failed.load()) {
+    } else if (!d.manual && !d.timer.isActive() && !d.mailbox->failed.load()) {
         d.timer.start();
     }
     d.state=state;
@@ -167,6 +170,7 @@ void RecordingHudRenderer::setState(const QVariantMap& state) {
 
 void RecordingHudRenderer::tick() {
     auto& d=*d_;
+    if (!d.state.value("active").toBool() || d.mailbox->failed.load()) return;
     const auto extent=d.mailbox->extent.load();
     if (!extent) return;
     const QSize size(int(extent>>32),int(uint32_t(extent)));
@@ -184,6 +188,8 @@ void RecordingHudRenderer::tick() {
     }
     if (d.appliedState!=d.state) {
         d.item->setProperty("hudState",d.state);
+        // The HDR render below does not wait for Qt.callLater lyric updates.
+        if (d.manual && !QMetaObject::invokeMethod(d.item.get(),"prepareHdrFrame",Qt::DirectConnection)) return fail();
         d.appliedState=d.state;
         d.changed=true;
     }

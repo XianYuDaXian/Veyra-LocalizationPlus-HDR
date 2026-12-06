@@ -13,12 +13,12 @@ namespace veyra::ui {
 // when the GameSub content changes; it never sees player chrome or video.
 class RecordingHudRenderer final : public QObject {
 public:
-    RecordingHudRenderer(std::shared_ptr<engine::RecordingHud> mailbox, QUrl source);
+    RecordingHudRenderer(std::shared_ptr<engine::RecordingHud> mailbox, QUrl source, bool manual = false);
     ~RecordingHudRenderer() override;
     void setState(const QVariantMap& state);
+    void tick();
 
 private:
-    void tick();
     struct Impl;
     std::unique_ptr<Impl> d_;
 };

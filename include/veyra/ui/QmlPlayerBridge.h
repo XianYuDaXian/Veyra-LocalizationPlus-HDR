@@ -235,6 +235,7 @@ class QmlPlayerBridge : public QObject {
     Q_PROPERTY(QVariantMap gameSubMusic READ gameSubMusic NOTIFY gameSubChanged)
     Q_PROPERTY(QVariantMap gameSubPolice READ gameSubPolice NOTIFY gameSubChanged)
     Q_PROPERTY(QUrl gameSubHudSource READ gameSubHudSource NOTIFY gameSubChanged)
+    Q_PROPERTY(int gameSubHdrPresentedMask READ gameSubHdrPresentedMask NOTIFY gameSubHdrPresentedMaskChanged)
     Q_PROPERTY(QString gameSubObsHudUrl READ gameSubObsHudUrl NOTIFY localCaptureControlChanged)
     Q_PROPERTY(int gameSubOffsetMs READ gameSubOffsetMs WRITE setGameSubOffsetMs NOTIFY preferencesChanged)
     Q_PROPERTY(int gameSubDisplayMode READ gameSubDisplayMode WRITE setGameSubDisplayMode NOTIFY preferencesChanged)
@@ -1415,6 +1416,8 @@ public:
     QVariantMap gameSubMusic() const;
     QVariantMap gameSubPolice() const;
     QUrl gameSubHudSource() const;
+    int gameSubHdrPresentedMask() const;
+    Q_INVOKABLE void updateGameSubHdrPreview(QObject* overlay, const QVariantMap& state, const QVariantMap& settings);
     Q_INVOKABLE QVariantMap videoOverlayLayout(double width, double height, double pixelRatio) const;
     QString gameSubDatabaseName() const;
     QString gameSubDirectory() const;
@@ -1814,6 +1817,7 @@ signals:
     void subtitlesChanged();
     void subtitleTextChanged();
     void gameSubChanged();
+    void gameSubHdrPresentedMaskChanged();
     void preferencesChanged();
     void launchAtLoginChanged();
     void recordingChanged();

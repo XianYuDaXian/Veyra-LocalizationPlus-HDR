@@ -10,6 +10,7 @@
 #include "veyra/ui/VideoOverlayLayout.h"
 #include <QDesktopServices>
 #include <QUrl>
+#include <QWindow>
 
 namespace veyra::ui {
 // --- subtitles (P4-c) --------------------------------------------------------
@@ -219,6 +220,19 @@ QUrl QmlPlayerBridge::gameSubHudSource() const {
     auto file = findGameSubHud(gameSubRoot(player));
     if (file.empty()) file = findGameSubHud(player / L"GameSub");
     return file.empty() ? QUrl{} : QUrl::fromLocalFile(QString::fromStdWString(file.wstring()));
+}
+
+int QmlPlayerBridge::gameSubHdrPresentedMask() const { return impl_->gameSubHdrPresentedMask; }
+
+void QmlPlayerBridge::updateGameSubHdrPreview(QObject* overlay,const QVariantMap& state,const QVariantMap& settings) {
+    if (!impl_->gameSubHdrPreview) {
+        if (!settings.value(QStringLiteral("enabled")).toBool()) return;
+        impl_->gameSubHdrPreview=std::make_unique<GameSubHdrPreview>([this](int mask){
+            impl_->gameSubHdrPresentedMask=mask;
+            emit gameSubHdrPresentedMaskChanged();
+        });
+    }
+    impl_->gameSubHdrPreview->setState(qobject_cast<QWindow*>(overlay),gameSubHudSource(),state,settings);
 }
 
 QVariantMap QmlPlayerBridge::videoOverlayLayout(double width,double height,double pixelRatio) const {

@@ -98,7 +98,7 @@ Item {
         return lyricMetrics.height
     }
     readonly property int neighborLineLimit: position !== "top" && !horizontal
-        && lyricsRect.height >= currentLyricHeight+2*lyricMetrics.height*1.64+24 ? 2 : 1
+        && lyricsRect.height >= currentLyricHeight+2*lyricMetrics.height*1.8+(sideLyrics ? 48 : 24) ? 2 : 1
     readonly property real neighborExtent: {
         let height=lyricMetrics.height*.86
         for (let i=0;i<verticalRows.count;++i) {
@@ -138,7 +138,7 @@ Item {
     function geometry() {
         let r=position === "top" ? Qt.rect(1920*.34,1080*.06,1920*.32,1080*.16)
             : horizontal ? Qt.rect(1920*.22,1080*.872,1920*.56,1080*.078)
-            : Qt.rect(position === "left" ? 1920*.015 : 1920*.765,1080*.34,1920*.22,1080*.28)
+            : Qt.rect(position === "left" ? 1920*.015 : 1920*.765,1080*.325,1920*.22,1080*.31)
         if (hudScale <= 0) return Qt.rect(0,0,0,0)
         const o=Qt.rect((topObstacle.x-canvasLeft)/hudScale,(topObstacle.y-canvasTop)/hudScale,
                         topObstacle.width/hudScale,topObstacle.height/hudScale)
@@ -200,10 +200,20 @@ Item {
         scrollIndex=target
         loadedAudioId=id; loadedScrollIndex=target
     }
-    onMusicChanged: Qt.callLater(syncCues)
-    onContextCuesChanged: Qt.callLater(syncCues)
+    property bool cueSyncPending: false
+    function scheduleCueSync() {
+        cueSyncPending=true
+        Qt.callLater(flushCueSync)
+    }
+    function flushCueSync() {
+        if (!cueSyncPending) return
+        cueSyncPending=false
+        syncCues()
+    }
+    onMusicChanged: scheduleCueSync()
+    onContextCuesChanged: scheduleCueSync()
     onPositionChanged: { animateMoves=false; Qt.callLater(function(){root.animateMoves=!root.reducedMotion}) }
-    Component.onCompleted: Qt.callLater(syncCues)
+    Component.onCompleted: scheduleCueSync()
     ListModel { id: cueModel; objectName:"lyricsCueModel" }
 
     component LyricLine: Item {
@@ -219,7 +229,7 @@ Item {
             : cueNumber-root.scrollIndex
         readonly property real wheelAngle: Math.max(-76,Math.min(76,wheelPhase*38))*Math.PI/180
         readonly property real wheelTravel: Math.sin(wheelAngle)/Math.sin(38*Math.PI/180)
-        readonly property real wheelCompression: root.reducedMotion ? 1 : Math.cos(wheelAngle)
+        readonly property real wheelCompression: root.sideLyrics || root.reducedMotion ? 1 : Math.cos(wheelAngle)
         readonly property real frontness: Math.max(0,1-Math.abs(wheelPhase))
         readonly property bool softened: visible && rowHorizontal===root.horizontal && !current
             && (root.hasContext || Math.abs(root.currentCueIndex-cueNumber)===1)
@@ -227,23 +237,27 @@ Item {
         readonly property string primaryText: root.primary(sourceText,translatedText)
         readonly property bool showOriginal: current && root.displayMode===2 && sourceText.trim().length>0
             && translatedText.trim().length>0 && sourceText!==translatedText
-        readonly property real fontFit: showOriginal ? root.bottomPairScale : 1
+        readonly property real fontFit: showOriginal ? root.bottomPairScale
+            : root.sideLyrics && !current ? (beforeCenter ? .82 : .88) : 1
         // At the start of a scroll the promoted row may already use taller
         // bilingual lettering. Fit its actual transformed ink, not the old
         // row height, inside the viewport. Fade neighbors at the outer edge
         // without letting the viewport slice through their glyphs.
         readonly property real wheelCenter: viewport.height/2+wheelTravel*height
-        readonly property real inkRadius: Math.min(viewport.height/2,(textHeight/2+3)*scale*wheelCompression+.5)
+        readonly property real inkRadius: Math.min(viewport.height/2,root.sideLyrics
+            ? textHeight/2+18 : (textHeight/2+3)*scale*wheelCompression+.5)
         readonly property real fittedCenter: Math.max(inkRadius,Math.min(viewport.height-inkRadius,wheelCenter))
-        readonly property real edgeOpacity: rowHorizontal || current ? 1
+        readonly property real edgeOpacity: root.sideLyrics || rowHorizontal || current ? 1
             : Math.max(0,1-Math.abs(wheelCenter-fittedCenter)/Math.max(1,inkRadius*.5))
         width: rowHorizontal ? viewport.width*.5 : viewport.width
         height: root.rowHeight
         x: rowHorizontal ? viewport.width/2+wheelTravel*viewport.width*.375-width/2 : 0
         y: rowHorizontal ? 0 : fittedCenter-height/2
-        opacity: (1-Math.min(1,Math.abs(wheelPhase))*(wheelPhase<0 ? .74 : .44))
+        opacity: (1-Math.min(1,Math.abs(wheelPhase))*(root.sideLyrics
+            ? (wheelPhase<0 ? .50 : .32) : (wheelPhase<0 ? .74 : .44)))
             *Math.max(0,Math.min(1,2-Math.abs(wheelPhase)))*(root.hasContext ? .75 : 1)*edgeOpacity
-        scale: 1-.14*Math.min(1,Math.abs(wheelPhase))-.08*Math.min(1,Math.max(0,-wheelPhase))
+        // Size side glyphs in the font so the renderer lays out their full height.
+        scale: root.sideLyrics ? 1 : 1-.14*Math.min(1,Math.abs(wheelPhase))-.08*Math.min(1,Math.max(0,-wheelPhase))
         transformOrigin: root.position === "right" ? Item.Right : root.position === "left" ? Item.Left : Item.Center
         objectName: (rowHorizontal ? "horizontalLyric" : "verticalLyric")+cueNumber
         // Orthographic cylinder projection: sin moves each line along the arc,
@@ -271,10 +285,9 @@ Item {
                 : root.position === "right" ? Text.AlignRight : Text.AlignLeft
             wrapMode:Text.Wrap; maximumLineCount:line.current ? root.currentLineLimit : root.neighborLineLimit
             elide:Text.ElideRight
-            // A small, smoothly upsampled text layer softens neighbors on both
-            // the default software renderer and GPU, without shader effects.
-            // Only the two visible neighbors allocate a layer; current stays sharp.
-            layer.enabled:line.softened
+            // Software texture layers can lose glyph detail during scaling.
+            // Keep the opacity and wheel transforms on directly drawn text.
+            layer.enabled:line.softened && !root.sideLyrics && GraphicsInfo.api !== GraphicsInfo.Software
             layer.smooth:true
             layer.sourceRect:Qt.rect(-3,-3,width+6,height+6)
             layer.textureSize:Qt.size(Math.max(1,Math.ceil((width+6)*line.softResolution)),
