@@ -27,6 +27,8 @@ struct RecordingHudRenderer::Impl {
     bool changed=true;
     bool visible=false;
     uint64_t extent=0;
+    QSize logicalSize;
+    qreal pixelRatio=1;
     QRhiReadbackResult readback;
     QImage painting;
     std::unique_ptr<QQmlEngine> engine;
@@ -75,10 +77,11 @@ struct RecordingHudRenderer::Impl {
         return window->rendererInterface()->graphicsApi()==QSGRendererInterface::Software || control->initialize();
     }
 
-    bool resize(QSize size) {
+    bool resize(QSize size, QSize logical, qreal ratio) {
         clearTarget();
-        window->setGeometry(QRect(QPoint(),size));
-        item->setSize(size);
+        window->setGeometry(QRect(QPoint(),logical));
+        item->setSize(logical);
+        QQuickRenderTarget destination;
         if (auto* rhi=control->rhi()) {
             texture.reset(rhi->newTexture(QRhiTexture::RGBA8,size,1,QRhiTexture::RenderTarget|QRhiTexture::UsedAsTransferSource));
             if (!texture->create()) return false;
@@ -88,13 +91,16 @@ struct RecordingHudRenderer::Impl {
             renderPass.reset(target->newCompatibleRenderPassDescriptor());
             target->setRenderPassDescriptor(renderPass.get());
             if (!target->create()) return false;
-            window->setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(target.get()));
+            destination=QQuickRenderTarget::fromRhiRenderTarget(target.get());
         } else {
             painting=QImage(size,QImage::Format_RGBA8888_Premultiplied);
             if (painting.isNull()) return false;
+            painting.setDevicePixelRatio(ratio);
             painting.fill(Qt::transparent);
-            window->setRenderTarget(QQuickRenderTarget::fromPaintDevice(&painting));
+            destination=QQuickRenderTarget::fromPaintDevice(&painting);
         }
+        destination.setDevicePixelRatio(ratio);
+        window->setRenderTarget(destination);
         return true;
     }
 
@@ -168,12 +174,13 @@ void RecordingHudRenderer::setState(const QVariantMap& state) {
     d.state=state;
 }
 
-void RecordingHudRenderer::tick() {
+void RecordingHudRenderer::tick(QSize logicalSize, qreal pixelRatio) {
     auto& d=*d_;
     if (!d.state.value("active").toBool() || d.mailbox->failed.load()) return;
     const auto extent=d.mailbox->extent.load();
     if (!extent) return;
     const QSize size(int(extent>>32),int(uint32_t(extent)));
+    if (logicalSize.isEmpty()) logicalSize=size;
     const auto fail=[&]{
         veyra::log::error("record-hud","could not render the GameSub recording layer");
         d.timer.stop();
@@ -181,9 +188,11 @@ void RecordingHudRenderer::tick() {
         d.mailbox->failed.store(true);
     };
     if (!d.item && !d.init()) return fail();
-    if (extent!=d.extent) {
-        if (!d.resize(size)) return fail();
+    if (extent!=d.extent || logicalSize!=d.logicalSize || pixelRatio!=d.pixelRatio) {
+        if (!d.resize(size,logicalSize,pixelRatio)) return fail();
         d.extent=extent;
+        d.logicalSize=logicalSize;
+        d.pixelRatio=pixelRatio;
         d.changed=true;
     }
     if (d.appliedState!=d.state) {

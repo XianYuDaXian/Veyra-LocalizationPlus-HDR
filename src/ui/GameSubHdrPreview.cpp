@@ -16,6 +16,7 @@
 #include <wrl/client.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace veyra::ui {
@@ -30,17 +31,13 @@ constexpr auto kScRgb=DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
 constexpr auto kWindowClass=L"VeyraGameSubHdrPreview";
 constexpr char kShader[]=R"(
 Texture2D<float4> subtitle : register(t0);
-SamplerState bilinear : register(s0);
 cbuffer Brightness : register(b0) { float whiteScale; float3 reserved; };
-struct Vertex { float4 position : SV_Position; float2 uv : TEXCOORD0; };
-Vertex vsMain(uint id : SV_VertexID) {
-    Vertex v;
-    v.uv = float2((id << 1) & 2, id & 2);
-    v.position = float4(v.uv * float2(2, -2) + float2(-1, 1), 0, 1);
-    return v;
+float4 vsMain(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
 }
-float4 psMain(Vertex input) : SV_Target {
-    float4 ink = subtitle.Sample(bilinear, input.uv);
+float4 psMain(float4 position : SV_Position) : SV_Target {
+    float4 ink = subtitle.Load(int3(int2(position.xy), 0));
     if (ink.a < 0.00001) return 0;
     float3 srgb = saturate(ink.rgb / ink.a);
     float3 linearInk = lerp(srgb / 12.92, pow((srgb + 0.055) / 1.055, 2.4), step(0.04045, srgb));
@@ -106,7 +103,6 @@ struct Surface {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11Buffer> white;
-    ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11BlendState> blend;
     ComPtr<ID3D11RenderTargetView> color;
     UINT width=0,height=0;
@@ -141,15 +137,12 @@ struct Surface {
             || FAILED(device->CreateVertexShader(vertex->GetBufferPointer(),vertex->GetBufferSize(),nullptr,&vs))
             || FAILED(device->CreatePixelShader(pixel->GetBufferPointer(),pixel->GetBufferSize(),nullptr,&ps))) return false;
         D3D11_BUFFER_DESC buffer{}; buffer.ByteWidth=16; buffer.BindFlags=D3D11_BIND_CONSTANT_BUFFER;
-        D3D11_SAMPLER_DESC sample{}; sample.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR; sample.MaxLOD=D3D11_FLOAT32_MAX;
-        sample.AddressU=sample.AddressV=sample.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
-        sample.ComparisonFunc=D3D11_COMPARISON_NEVER;
         D3D11_BLEND_DESC alpha{};
         auto& rt=alpha.RenderTarget[0]; rt.BlendEnable=TRUE;
         rt.SrcBlend=rt.SrcBlendAlpha=D3D11_BLEND_ONE;
         rt.DestBlend=rt.DestBlendAlpha=D3D11_BLEND_INV_SRC_ALPHA;
         rt.BlendOp=rt.BlendOpAlpha=D3D11_BLEND_OP_ADD; rt.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
-        if (FAILED(device->CreateBuffer(&buffer,nullptr,&white)) || FAILED(device->CreateSamplerState(&sample,&sampler))
+        if (FAILED(device->CreateBuffer(&buffer,nullptr,&white))
             || FAILED(device->CreateBlendState(&alpha,&blend))) return false;
         width=w; height=h;
         return acquire();
@@ -231,7 +224,6 @@ struct Surface {
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(vs.Get(),nullptr,0);
         context->PSSetShader(ps.Get(),nullptr,0);
-        context->PSSetSamplers(0,1,sampler.GetAddressOf());
         context->PSSetConstantBuffers(0,1,white.GetAddressOf());
         // Match the relative order of GameSub dialogue, music and police.
         for (const auto i : {1,2,0,3}) if ((mask & (1<<i)) && layers[size_t(i)].view) {
@@ -292,10 +284,13 @@ struct GameSubHdrPreview::Impl {
         }
         if (!adapter) return fallback();
         if (retry.isValid() && retry.elapsed()<2000) return;
-        const int w=overlay->width(), h=overlay->height();
+        const auto logicalSize=overlay->size();
+        const auto ratio=overlay->devicePixelRatio();
         const LONG screenW=bounds.right-bounds.left,screenH=bounds.bottom-bounds.top;
-        if (w<1 || h<1 || w>4096 || h>4096 || screenW<1 || screenH<1) return fallback();
-        const auto extent=RecordingHud::pack(uint32_t(w),uint32_t(h));
+        if (logicalSize.isEmpty() || !std::isfinite(ratio) || ratio<=0
+            || screenW<1 || screenH<1 || screenW>8192 || screenH>8192) return fallback();
+        // Keep HUD layout in Qt coordinates but rasterize into the exact HWND pixel grid.
+        const auto extent=RecordingHud::pack(uint32_t(screenW),uint32_t(screenH));
         std::array<std::shared_ptr<const RecordingHudImage>,4> frames;
         int ready=0;
         for (size_t i=0;i<layers.size();++i) {
@@ -311,7 +306,7 @@ struct GameSubHdrPreview::Impl {
             auto filtered=scene;
             filtered.insert(QStringLiteral("paintMask"),bit);
             layer.renderer->setState(filtered);
-            layer.renderer->tick();
+            layer.renderer->tick(logicalSize,ratio);
             frames[i]=layer.pixels->snapshot();
             if (frames[i] && frames[i]->extent==extent) ready|=bit;
             else frames[i].reset();

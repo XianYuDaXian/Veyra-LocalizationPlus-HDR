@@ -14,6 +14,7 @@ VERSION = os.environ['VEYRA_FULL_VERSION']
 # cache entry. Keep the pinned executable discoverable by that child too.
 os.environ['PATH'] = 'C:/streaming/protoc/bin;' + os.environ['PATH']
 TESTS = ['veyra_playback_server_tests', 'veyra_gamesub_host_tests', 'veyra_subtitle_overlay_tests',
+         'veyra_gamesub_hdr_raster_tests',
          'veyra_update_checker_tests', 'veyra_remoteplay_feedback_wire_tests',
          'veyra_remoteplay_udp_buffer_tests', 'veyra_remoteplay_boundary_tests',
          'veyra_remoteplay_trigger_filter_tests', 'veyra_remoteplay_profile_tests',

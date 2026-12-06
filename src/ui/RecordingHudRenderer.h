@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QSize>
 #include <QUrl>
 #include <QVariantMap>
 #include <memory>
@@ -16,7 +17,7 @@ public:
     RecordingHudRenderer(std::shared_ptr<engine::RecordingHud> mailbox, QUrl source, bool manual = false);
     ~RecordingHudRenderer() override;
     void setState(const QVariantMap& state);
-    void tick();
+    void tick(QSize logicalSize = {}, qreal pixelRatio = 1);
 
 private:
     struct Impl;
