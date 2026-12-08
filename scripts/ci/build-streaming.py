@@ -91,7 +91,8 @@ def test():
     os.environ['PKG_CONFIG_PATH'] = str(PREFIX / 'lib/pkgconfig')
     results = []
     for name in TESTS:
-        run(BUILD / (name + '.exe'), timeout=300)
+        args = (BUILD / 'gamesub-path-test',) if name == 'veyra_gamesub_paths_tests' else ()
+        run(BUILD / (name + '.exe'), *args, timeout=300)
         results.append(name)
     (BUILD / 'streaming-tests.json').write_text(json.dumps({'passed': results, 'hardware_tested': False}, indent=2))
 
