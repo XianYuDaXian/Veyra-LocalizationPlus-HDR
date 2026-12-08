@@ -15,6 +15,65 @@ VPage {
     id: root
     signal requestPage(string page)
     property Item fullscreenBackground
+    property var gameSubOffsets
+
+    component GameSubHdrSwitch: VRow {
+        id: hdrRow
+        required property var store
+        required property string channel
+        readonly property string key: channel + "HdrEnabled"
+        label: qsTr("启用此区域的 HDR")
+        enabled: store?.hdrEnabled === true
+        opacity: enabled ? 1 : .5
+        VSwitch {
+            objectName: "set-gamesub-hdr-" + hdrRow.channel
+            checked: hdrRow.store?.[hdrRow.key] === true
+            onToggled: checked => hdrRow.store[hdrRow.key] = checked
+        }
+    }
+    component GameSubHdrBrightness: VRow {
+        id: nitsRow
+        required property var store
+        required property string channel
+        readonly property string key: channel + "HdrNits"
+        label: qsTr("HDR 字幕亮度")
+        hint: qsTr("调节此区域白色文字的亮度，画面亮度保持不变。")
+        enabled: store?.hdrEnabled === true && store?.[channel + "HdrEnabled"] === true
+        opacity: enabled ? 1 : .5
+        value: Math.round(nitsSlider.displayedValue) + " nit"
+        VSlider {
+            id: nitsSlider
+            objectName: "set-gamesub-hdr-nits-" + nitsRow.channel
+            from: 100; to: 600; stepSize: 5; inputDecimals: 0
+            value: Number(nitsRow.store?.[nitsRow.key] ?? 300)
+            valueFromModel: true; resettable: true; defaultValue: 300
+            enabledControl: nitsRow.enabled
+            onMoved: value => nitsRow.store[nitsRow.key] = Math.round(value / 5) * 5
+        }
+    }
+
+    component GameSubOffsetRow: VRow {
+        id: offsetRow
+        required property var store
+        required property string channel
+        required property string axis
+        readonly property string key: channel + axis
+        objectName: "gamesub-" + channel + "-offset-" + axis.toLowerCase()
+        label: axis === "X" ? qsTr("水平偏移（X）") : qsTr("垂直偏移（Y）")
+        hint: axis === "X" ? qsTr("正值向右，负值向左。单位为画面宽度的百分比。")
+            : qsTr("正值向下，负值向上。单位为画面高度的百分比。")
+        value: Math.round(offsetSlider.displayedValue) + "%"
+        VSlider {
+            id: offsetSlider
+            objectName: "set-" + offsetRow.objectName
+            from: -30; to: 30; stepSize: 1; inputDecimals: 0
+            value: Number(offsetRow.store?.[offsetRow.key] ?? 0)
+            valueFromModel: true; center: true
+            resettable: true; defaultValue: 0
+            onMoved: newValue => { if (offsetRow.store) offsetRow.store[offsetRow.key] = Math.round(newValue) }
+        }
+    }
+
     property var fullscreenDisplays: []
     property real topChromeInset: 0
     dragStripHeight: 56 + root.topChromeInset
@@ -1060,6 +1119,18 @@ VPage {
                             }
                         }
                     }
+                    VEyebrow { text: qsTr("HDR 字幕"); Layout.topMargin: 4 }
+                    VGroup {
+                        VRow {
+                            label: qsTr("HDR 字幕总开关")
+                            hint: qsTr("仅调节本机 HDR 预览的字幕亮度。关闭后恢复官方 HDR 参考亮度；SDR 和录制保持原样。")
+                            VSwitch {
+                                objectName: "set-gamesub-hdr"
+                                checked: root.gameSubOffsets?.hdrEnabled === true
+                                onToggled: checked => root.gameSubOffsets.hdrEnabled = checked
+                            }
+                        }
+                    }
                     VEyebrow { text: qsTr("电台与播客"); Layout.topMargin: 4 }
                     VGroup {
                         objectName: "gamesub-radio-group"
@@ -1101,6 +1172,10 @@ VPage {
                                 onPicked: id => veyra.setPreference("gameSubPosition", Number(id))
                             }
                         }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "radio"; axis: "X" }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "radio"; axis: "Y" }
+                        GameSubHdrSwitch { store: root.gameSubOffsets; channel: "radio" }
+                        GameSubHdrBrightness { store: root.gameSubOffsets; channel: "radio" }
                     }
                     VEyebrow { text: qsTr("路人 NPC"); Layout.topMargin: 4 }
                     VGroup {
@@ -1120,6 +1195,10 @@ VPage {
                             enabled: secGameSub.npcEnabled
                             opacity: enabled ? 1 : 0.5
                         }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "npc"; axis: "X" }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "npc"; axis: "Y" }
+                        GameSubHdrSwitch { store: root.gameSubOffsets; channel: "npc" }
+                        GameSubHdrBrightness { store: root.gameSubOffsets; channel: "npc" }
                     }
                     VEyebrow { text: qsTr("音乐歌词"); Layout.topMargin: 4 }
                     VGroup {
@@ -1161,6 +1240,10 @@ VPage {
                                 onPicked: id => veyra.setPreference("gameSubLyricsPosition", Number(id))
                             }
                         }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "music"; axis: "X" }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "music"; axis: "Y" }
+                        GameSubHdrSwitch { store: root.gameSubOffsets; channel: "music" }
+                        GameSubHdrBrightness { store: root.gameSubOffsets; channel: "music" }
                     }
                     VEyebrow { text: qsTr("警用电台"); Layout.topMargin: 4 }
                     VGroup {
@@ -1201,6 +1284,10 @@ VPage {
                                 onPicked: id => veyra.setPreference("gameSubPolicePosition", Number(id))
                             }
                         }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "police"; axis: "X" }
+                        GameSubOffsetRow { store: root.gameSubOffsets; channel: "police"; axis: "Y" }
+                        GameSubHdrSwitch { store: root.gameSubOffsets; channel: "police" }
+                        GameSubHdrBrightness { store: root.gameSubOffsets; channel: "police" }
                     }
                 }
 

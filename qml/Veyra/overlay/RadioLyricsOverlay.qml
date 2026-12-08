@@ -264,10 +264,20 @@ Item {
         scrollIndex=target
         loadedAudioId=id; loadedScrollIndex=target
     }
-    onMusicChanged: Qt.callLater(syncCues)
-    onContextCuesChanged: Qt.callLater(syncCues)
+    property bool cueSyncPending: false
+    function scheduleCueSync() {
+        cueSyncPending = true
+        Qt.callLater(flushCueSync)
+    }
+    function flushCueSync() {
+        if (!cueSyncPending) return
+        cueSyncPending = false
+        syncCues()
+    }
+    onMusicChanged: scheduleCueSync()
+    onContextCuesChanged: scheduleCueSync()
     onPositionChanged: { animateMoves=false; Qt.callLater(function(){root.animateMoves=!root.reducedMotion}) }
-    Component.onCompleted: Qt.callLater(syncCues)
+    Component.onCompleted: scheduleCueSync()
     ListModel { id: cueModel; objectName:"lyricsCueModel" }
 
     // The preview elides after two lines. The scroll uses the original wrapped

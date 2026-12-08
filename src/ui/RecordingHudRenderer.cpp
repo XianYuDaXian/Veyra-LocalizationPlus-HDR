@@ -9,6 +9,7 @@
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QScopedValueRollback>
 #include <QSizeF>
 #include <QTimer>
 #include <rhi/qrhi.h>
@@ -49,6 +50,7 @@ struct RecordingHudRenderer::Impl {
     bool changed = true;
     bool visible = false;
     bool publishedToOverlay = false;
+    bool routingHdrLayers = false;
     uint64_t lastOverlaySerial = 0;
     bool permanentlyFailed = false;
     bool loadFailureReported = false;
@@ -143,10 +145,12 @@ struct RecordingHudRenderer::Impl {
         item.reset(static_cast<QQuickItem*>(object.release()));
         item->setParentItem(window->contentItem());
         QObject::connect(control.get(), &QQuickRenderControl::sceneChanged, control.get(), [this] {
+            if (routingHdrLayers) return;
             changed = true;
             if (active && !permanentlyFailed) scheduleRender();
         });
         QObject::connect(control.get(), &QQuickRenderControl::renderRequested, control.get(), [this] {
+            if (routingHdrLayers) return;
             changed = true;
             if (active && !permanentlyFailed) scheduleRender();
         });
@@ -206,17 +210,29 @@ struct RecordingHudRenderer::Impl {
         return true;
     }
 
-    void publish(uint64_t frameExtent, const void* rgba, int width, int height, size_t stride, bool flip) {
+    using OverlayImage = std::shared_ptr<engine::GpuOverlayImage>;
+
+    void publishOverlay(OverlayImage image) {
+        lastOverlaySerial = (image && image->valid()) ? image->serial : 0;
+        overlayMailbox->publish(std::move(image));
+        publishedToOverlay = true;
+    }
+
+    void publish(uint64_t frameExtent, const void* rgba, int width, int height, size_t stride, bool flip,
+                 OverlayImage* staged) {
         if (!rgba || width < 1 || height < 1) return;
+        if (staged) {
+            *staged = engine::GpuOverlayMailbox::cropPremultiplied(
+                rgba, width, height, stride, engine::OverlayPixelFormat::Rgba8Premultiplied, flip);
+            return;
+        }
         if (overlayMailbox) {
             const uint64_t expected = overlayMailbox->extent.load();
             if (displayMode || (frameExtent != 0 && expected == frameExtent)) {
                 auto cropped = engine::GpuOverlayMailbox::cropPremultiplied(
                     rgba, width, height, stride,
                     engine::OverlayPixelFormat::Rgba8Premultiplied, flip);
-                lastOverlaySerial = (cropped && cropped->valid()) ? cropped->serial : 0;
-                overlayMailbox->publish(std::move(cropped));
-                publishedToOverlay = true;
+                publishOverlay(std::move(cropped));
             } else {
                 publishedToOverlay = false;
                 lastOverlaySerial = 0;
@@ -235,7 +251,7 @@ struct RecordingHudRenderer::Impl {
         }
     }
 
-    bool render(uint64_t frameExtent, QSize physSize) {
+    bool renderPixels(uint64_t frameExtent, QSize physSize, OverlayImage* staged = nullptr) {
         auto* rhi = control->rhi();
         changed = false;
         control->polishItems();
@@ -244,7 +260,7 @@ struct RecordingHudRenderer::Impl {
             control->sync();
             control->render();
             publish(frameExtent, painting.constBits(), physSize.width(), physSize.height(),
-                    size_t(painting.bytesPerLine()), false);
+                    size_t(painting.bytesPerLine()), false, staged);
             return true;
         }
         if (rhi->isDeviceLost()) return false;
@@ -264,7 +280,47 @@ struct RecordingHudRenderer::Impl {
             || readback.data.size() != qsizetype(physSize.width()) * physSize.height() * 4)
             return false;
         publish(frameExtent, readback.data.constData(), physSize.width(), physSize.height(),
-                size_t(physSize.width()) * 4u, rhi->isYUpInFramebuffer());
+                size_t(physSize.width()) * 4u, rhi->isYUpInFramebuffer(), staged);
+        return true;
+    }
+
+    bool render(uint64_t frameExtent, QSize physSize) {
+        if (!displayMode || !overlayMailbox || !item->property("supportsHdrRouting").toBool()
+            || item->property("hasAdditionalHud").toBool()) return renderPixels(frameExtent, physSize);
+
+        const auto levels = state.value(QStringLiteral("hdrNits")).toMap();
+        const auto nits = [&](const char* name) { return levels.value(QLatin1String(name)).toInt(); };
+        const auto plan = engine::planGameSubHdr(item->property("paintedChannels").toInt(),
+            nits("radio"), nits("npc"), nits("music"), nits("police"));
+        if (!plan.customized) return renderPixels(frameExtent, physSize);
+        // Lyrics normally queue model updates; these offscreen passes render synchronously.
+        if (plan.masks[1] && !QMetaObject::invokeMethod(item.get(), "prepareHdrFrame", Qt::DirectConnection))
+            return renderPixels(frameExtent, physSize);
+
+        OverlayImage combined;
+        if (!renderPixels(frameExtent, physSize, &combined)) return false;
+        if (combined && !plan.mixed) combined->hdrWhiteNits = float(plan.commonNits);
+        if (combined && plan.mixed) {
+            // Only suppress render requests caused by our own temporary paint masks.
+            QScopedValueRollback routing(routingHdrLayers, true);
+            for (size_t i = 0; i < plan.masks.size(); ++i) if (plan.masks[i]) {
+                item->setProperty("previewPaintMask", plan.masks[i]);
+                OverlayImage layer;
+                if (!renderPixels(frameExtent, physSize, &layer)) {
+                    item->setProperty("previewPaintMask", 15);
+                    combined->hdrLayers = {};
+                    publishOverlay(std::move(combined));
+                    graphicsNeedsReinit = true;
+                    changed = true;
+                    if (!extentWatchdog.isActive()) extentWatchdog.start();
+                    return true;
+                }
+                if (layer) layer->hdrWhiteNits = float(plan.whiteNits[i]);
+                combined->hdrLayers[i] = std::move(layer);
+            }
+            item->setProperty("previewPaintMask", 15);
+        }
+        publishOverlay(std::move(combined));
         return true;
     }
 

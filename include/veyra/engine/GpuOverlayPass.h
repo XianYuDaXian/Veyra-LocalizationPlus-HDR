@@ -36,11 +36,13 @@ public:
     void discardUploads();
 
 private:
-    static constexpr UINT kLayerCount = 2;
+    // Classic subtitles, then either the combined GameSub layer or its three HDR layers.
+    static constexpr UINT kLayerCount = 4;
     static constexpr UINT kDescriptorRingSlots = 32;
-    // Per command slot: [0,1] layer0 normal, [2,3] layer1 normal,
-    //                   [4,5] layer0 uiTarget, [6,7] layer1 uiTarget.
-    static constexpr UINT kDescriptorsPerSlot = 8;
+    static constexpr UINT kDescriptorsPerTarget = 2 * kLayerCount;
+    static constexpr UINT kDescriptorsPerSlot = 2 * kDescriptorsPerTarget;
+    static std::array<const GpuOverlayImage*, kLayerCount> drawInputs(
+        const FrameOverlays& overlays, DXGI_FORMAT outputFormat);
 
     struct LayerState {
         Microsoft::WRL::ComPtr<ID3D12Resource> texture;

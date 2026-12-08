@@ -13,6 +13,7 @@
 // that apps/veyra-qml/main.cpp places over the item named "videoHost"; Qt hosts
 // it and never composites it, which is what preserved present cost in S3.
 import QtQuick
+import QtCore
 import QtQuick.Controls
 import QtQuick.Layouts
 import "ExportLayout.js" as ExportLayout
@@ -255,6 +256,47 @@ Window {
         }
     }
 
+    Settings {
+        id: gameSubOffsetStore
+        location: {
+            const path = veyra.dataDirectory.replace(/\\/g, '/')
+            const encoded = path.split('/').map(encodeURIComponent).join('/')
+            const directory = path.startsWith('//') ? "file:" + encoded
+                : "file:///" + encoded.replace(/^([A-Za-z])%3A/, '$1:')
+            return directory + "/gamesub-offsets.ini"
+        }
+        property int musicX: 0
+        property int musicY: 0
+        property int radioX: 0
+        property int radioY: 0
+        property int npcX: 0
+        property int npcY: 0
+        property int policeX: 0
+        property int policeY: 0
+        property bool hdrEnabled: false
+        property bool musicHdrEnabled: false
+        property int musicHdrNits: 300
+        property bool radioHdrEnabled: false
+        property int radioHdrNits: 300
+        property bool npcHdrEnabled: false
+        property int npcHdrNits: 300
+        property bool policeHdrEnabled: false
+        property int policeHdrNits: 300
+    }
+
+    readonly property var gameSubPreviewOffsets: ({
+        music: { x: gameSubOffsetStore.musicX, y: gameSubOffsetStore.musicY },
+        radio: { x: gameSubOffsetStore.radioX, y: gameSubOffsetStore.radioY },
+        npc: { x: gameSubOffsetStore.npcX, y: gameSubOffsetStore.npcY },
+        police: { x: gameSubOffsetStore.policeX, y: gameSubOffsetStore.policeY }
+    })
+    readonly property var gameSubPreviewHdrNits: ({
+        music: gameSubOffsetStore.hdrEnabled && gameSubOffsetStore.musicHdrEnabled ? gameSubOffsetStore.musicHdrNits : 0,
+        radio: gameSubOffsetStore.hdrEnabled && gameSubOffsetStore.radioHdrEnabled ? gameSubOffsetStore.radioHdrNits : 0,
+        npc: gameSubOffsetStore.hdrEnabled && gameSubOffsetStore.npcHdrEnabled ? gameSubOffsetStore.npcHdrNits : 0,
+        police: gameSubOffsetStore.hdrEnabled && gameSubOffsetStore.policeHdrEnabled ? gameSubOffsetStore.policeHdrNits : 0
+    })
+
     readonly property var gameSubHudState: ({
         active: veyra.gameSubEnabled,
         caption: veyra.gameSubCaption,
@@ -306,6 +348,8 @@ Window {
 
         function buildDisplayState(active) {
             return Object.assign({}, root.gameSubHudState, {
+                offsets: root.gameSubPreviewOffsets,
+                hdrNits: veyra.hdrOutputActive ? root.gameSubPreviewHdrNits : ({}),
                 active: active,
                 layout: layoutData,
                 bottomInset: bottomInset,
@@ -562,6 +606,7 @@ Window {
                 if (root.settingsSection.length > 0) item.section = root.settingsSection
             }
             sourceComponent: SettingsPage {
+                gameSubOffsets: gameSubOffsetStore
                 pageId: "set"
                 home: pages
                 topChromeInset: root.topChromeInset

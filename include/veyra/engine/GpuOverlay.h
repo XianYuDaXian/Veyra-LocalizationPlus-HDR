@@ -1,4 +1,6 @@
 #pragma once
+#include "veyra/engine/GameSubHdrProfile.h"
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +26,10 @@ struct GpuOverlayImage {
     uint32_t rectH = 0;
     OverlayPixelFormat format = OverlayPixelFormat::Rgba8Premultiplied;
     std::vector<uint8_t> pixels; // tightly packed rectW * rectH * 4 bytes
+
+    // Display-only HDR alternatives, in bottom-to-top order. SDR uses pixels above.
+    float hdrWhiteNits = float(kOverlayReferenceWhiteNits);
+    std::array<std::shared_ptr<const GpuOverlayImage>, 3> hdrLayers;
 
     bool valid() const noexcept {
         return serial != 0 && canvasWidth > 0 && canvasHeight > 0 &&
@@ -62,7 +68,7 @@ public:
     }
     // Fast 64-bit alpha-byte scan (works identically for little-endian premultiplied RGBA8 & BGRA8
     // since alpha is always byte 3 / 0xFF000000u). Returns nullptr if fully transparent.
-    static std::shared_ptr<const GpuOverlayImage> cropPremultiplied(
+    static std::shared_ptr<GpuOverlayImage> cropPremultiplied(
         const void* data, int width, int height, size_t strideBytes,
         OverlayPixelFormat format, bool flipY = false)
     {

@@ -294,7 +294,17 @@ Window {
     hud = win.findChild(QObject, 'hud')
     settle(120)
 
+    body_scroll = None
+
     def click_item(item):
+        if body_scroll is not None:
+            scroll = body_scroll
+            center = item.mapToItem(scroll, QPointF(item.width()/2, item.height()/2))
+            if center.y() < 8 or center.y() > scroll.height()-8:
+                target = float(val(scroll, 'contentY')) + center.y() - scroll.height()/2
+                limit = max(0, float(val(scroll, 'contentHeight')) - scroll.height())
+                scroll.setProperty('contentY', max(0, min(limit, target)))
+                settle(80)
         pos = item.mapToScene(QPointF(item.width()/2, item.height()/2))
         QTest.mouseClick(win, Qt.LeftButton, Qt.NoModifier, QPoint(round(pos.x()), round(pos.y())))
         settle(100)

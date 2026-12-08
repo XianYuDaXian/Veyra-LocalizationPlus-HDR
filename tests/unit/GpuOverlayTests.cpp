@@ -160,6 +160,15 @@ void test4kScanSpeed() {
     std::cout << "4K cropPremultiplied elapsedMs=" << elapsedMs << "\n";
 }
 
+static_assert(!veyra::engine::planGameSubHdr(11, 0, 0, 0, 0).customized);
+static_assert(!veyra::engine::planGameSubHdr(4, 300, 0, 0, 0).customized);
+static_assert(veyra::engine::planGameSubHdr(4, 300, 5, 0, 0).commonNits == 100);
+static_assert(veyra::engine::planGameSubHdr(2, 999, 300, 0, 0).commonNits == 600);
+static_assert(veyra::engine::planGameSubHdr(11, 300, 0, 0, 475).mixed);
+static_assert(veyra::engine::planGameSubHdr(11, 300, 0, 0, 475).whiteNits == std::array{300, 203, 475});
+static_assert(veyra::engine::planGameSubHdr(13, 0, 300, 300, 300).masks == std::array{4, 1, 8});
+static_assert(!veyra::engine::planGameSubHdr(13, 0, 300, 300, 300).mixed);
+
 void testMailboxLifecycle() {
     OverlayStack stack;
     check(stack.subtitles.serial() == 0 && !stack.subtitles.snapshot(), "initial subtitle mailbox empty");
