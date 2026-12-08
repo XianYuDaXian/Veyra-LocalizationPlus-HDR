@@ -15,6 +15,15 @@ from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path("E:/项目/Veyra")
+INNO_LICENSE = "licenses/INNO-SETUP.txt"
+LOCAL_RIFE_MODELS = {
+    "runtime/rife/rife_v4.26.onnx": "af25762dfec02a4bbb949decea63988b01fa56c46c0ff9dc66ac8e2f12cbb661",
+    "runtime/rife/rife_v4.22_lite.onnx": "2a1eca144923e6f5d9b10c07f8355883361ae378d67539e50bba1616effaa0cc",
+}
+GAMESUB_RUNTIME_FILES = {
+    "app/gamesub/update_manager.py", "app/gamesub/gamesub_compat.dll", "app/gamesub/gs_stream_native.dll",
+    "runtime/python.exe", "engine.json", "ui/Hud.qml",
+}
 
 
 def load_packaging_module(name, filename):
@@ -45,7 +54,11 @@ def read_stage(stage, build, local_test):
         name = row["path"]
         if not portable.safe_path(name) or name.casefold() in seen or name.casefold() == metadata_path.name:
             raise ValueError(f"Unsafe or duplicate manifest path: {name}")
-        qml.validate_payload(name)
+        expected_model = LOCAL_RIFE_MODELS.get(name) if local_test else None
+        if expected_model is None:
+            qml.validate_payload(name)
+        elif row["sha256"].lower() != expected_model:
+            raise ValueError(f"Supplementary model checksum differs: {name}")
         seen.add(name.casefold())
         source = stage / name
         if (not source.is_file() or source.resolve() != stage / name
@@ -96,8 +109,37 @@ def installer_file(source, folder, name=None):
     return f'Source: "{source}"; {destination}{rename}; Flags: ignoreversion'
 
 
+def read_gamesub_runtime(root):
+    if root.resolve() != root or root.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("GameSub runtime must be a plain staging directory")
+    payload = {}
+    seen = set()
+    for source in sorted(root.rglob("*")):
+        rel = source.relative_to(root)
+        if source.lstat().st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError(f"Unexpected link in GameSub runtime: {rel}")
+        if not source.is_file() or "__pycache__" in rel.parts or source.suffix.lower() == ".pyc":
+            continue
+        name = rel.as_posix()
+        root_file = len(rel.parts) == 1 and name in {"engine.json", "update-version.json"}
+        runtime_file = len(rel.parts) > 1 and rel.parts[0] in {"app", "libs", "runtime", "licenses", "ui"}
+        if (not (root_file or runtime_file) or not portable.safe_path(name) or name.casefold() in seen
+                or source.suffix.lower() in {".db", ".sqlite", ".sqlite3", ".wav", ".opus", ".flac"}):
+            raise ValueError(f"Unsafe or non-runtime GameSub install file: {rel}")
+        seen.add(name.casefold())
+        payload[name] = source
+    missing = GAMESUB_RUNTIME_FILES - payload.keys()
+    if missing:
+        raise ValueError("Required GameSub runtime files missing: " + ", ".join(sorted(missing)))
+    return payload
+
+
 def build_setup(args):
     version, flavor, payload, metadata = read_stage(args.stage, args.build, args.local_test)
+    gamesub = getattr(args, "gamesub_runtime", None)
+    if gamesub is not None and not args.local_test:
+        raise ValueError("A GameSub runtime stage is supported only with --local-test")
+    gamesub_payload = read_gamesub_runtime(gamesub) if gamesub is not None else {}
     output_name = f"Veyra-{version}-{flavor}-win64-setup.exe"
     destination = args.output / output_name
     args.output.mkdir(parents=True, exist_ok=True)
@@ -112,6 +154,19 @@ def build_setup(args):
         (directory / "portable-package.txt").write_bytes(f"VEYRA_PORTABLE_V1\n{flavor}\n".encode("ascii"))
         (directory / "veyra-installation.txt").write_bytes(f"Veyra.Win64.{flavor}".encode("ascii"))
         version_dir = r"\app"
+        compiler_license = args.iscc.parent / "license.txt"
+        license_hash = portable.digest(compiler_license)
+        if INNO_LICENSE in payload:
+            if portable.digest(payload[INNO_LICENSE]) != license_hash:
+                raise ValueError("Stage has a different Inno Setup license")
+        else:
+            # The launcher removes app files not listed in the installed manifest.
+            installed_manifest = json.loads(metadata.read_bytes())
+            installed_manifest["files"].append(dict(path=INNO_LICENSE, size=compiler_license.stat().st_size,
+                                                    sha256=license_hash))
+            metadata = directory / metadata.name
+            metadata.write_text(json.dumps(installed_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            payload[INNO_LICENSE] = compiler_license
         files = [
             installer_file(args.build / "veyra_portable_launcher.exe", "", "Veyra.exe"),
             installer_file(args.build / "portable-update-trust.json", ""),
@@ -119,11 +174,14 @@ def build_setup(args):
             installer_file(directory / "veyra-installation.txt", ""),
             installer_file(args.build / portable.WORKER, version_dir),
             installer_file(metadata, version_dir),
-            installer_file(args.iscc.parent / "license.txt", version_dir + r"\licenses", "INNO-SETUP.txt"),
         ]
         for name, source in sorted(payload.items()):
-            parent = name.rpartition("/")[0]
+            parent, _, basename = name.rpartition("/")
             folder = version_dir + ("\\" + parent.replace("/", "\\") if parent else "")
+            files.append(installer_file(source, folder, basename if basename != source.name else None))
+        for name, source in sorted(gamesub_payload.items()):
+            parent = name.rpartition("/")[0]
+            folder = r"\GameSub" + ("\\" + parent.replace("/", "\\") if parent else "")
             files.append(installer_file(source, folder))
         file_list = directory / "files.iss"
         file_list.write_text("\n".join(files) + "\n", encoding="utf-8-sig")
@@ -160,6 +218,8 @@ def main():
     for item in ("stage", "build", "iscc", "output", "work-dir", "log"):
         parser.add_argument("--" + item, type=lambda value: Path(value).resolve(), required=True)
     parser.add_argument("--local-test", action="store_true")
+    parser.add_argument("--gamesub-runtime", type=lambda value: Path(value).resolve(),
+                        help="Stage a standalone GameSub runtime without databases (local test only)")
     parser.add_argument("--sign-tool", help="Inno Setup SignTool command for Setup and its uninstaller")
     args = parser.parse_args()
     if not all(path.is_relative_to(ARTIFACTS.resolve()) for path in (args.output, args.work_dir, args.log)):
